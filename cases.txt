@@ -1,6 +1,6 @@
 # name                         ignoreHTTPSErrors  K6_BROWSER_ARGS ("-" = image default)                          page URL
 #
-# Runs anywhere: everything is on loopback.
+# Everything is on loopback.
 plain-localhost                false  -                                                                  http://localhost:8080/
 plain-hostname                 false  -                                                                  http://app.test:8080/
 plain-cross-origin             false  -                                                                  http://app.test:8080/?ws=ws://ws.test:8081/ws

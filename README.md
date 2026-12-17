@@ -1,94 +1,79 @@
-# Candidate local reproduction for grafana/k6#6434
+# Local reproduction attempt for grafana/k6#6434
 
 A page opens a WebSocket to an echo server and sends a message every 250 ms.
-The k6 browser script loads the page, waits, and checks that the socket is
-still open, that messages were echoed, and that no `error` or `close` event
-fired. Everything runs on one machine; no cloud provider is involved.
+`script.js` loads the page in k6 browser, waits 5 seconds, and checks that the
+socket is still open and messages were echoed.
 
-- `server/` Go program: serves the page and the WebSocket echo endpoint
-  (`-tls` uses a self-signed certificate; listens on 127.0.0.1 by default).
-- `script.js` the k6 browser test. It exits non-zero if a check fails or the
-  script throws (for example when the server is unreachable).
-- `run.sh` runs `script.js` in a `grafana/k6:<tag>` image. It uses
-  `--network host`, so it is Linux-only.
-- `matrix.sh` + `cases.txt` run every case against one image (Linux only, same reason).
+With Chromium 147 or newer the socket fails with close code 1006 when the page
+is on a public address and the WebSocket is on a private or loopback one.
+Chromium's Local Network Access check blocks it
+(`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`). Whether this is what the
+reporter of the issue hit is not confirmed.
 
-Needs Go 1.22+ for the server.
+## Run it
 
-## Shortest reproduction (no Docker; also works on macOS)
+Needs Go 1.22+, k6, and Chrome or Chromium 147+.
 
-Tested with k6 2.2.0 and Chrome for Testing 158. It needs a Chromium that
-enforces Local Network Access checks for WebSockets (147 or newer).
+Start the server:
 
 ```sh
-# terminal 1
-cd server && go run . -page 127.0.0.1:8080 -ws 127.0.0.1:8081
+cd server
+go run . -page 127.0.0.1:8080 -ws 127.0.0.1:8081
+```
 
-# terminal 2
+In a second terminal, from the repo root:
+
+```sh
 K6_BROWSER_ARGS='no-sandbox,ip-address-space-overrides=127.0.0.1:8080=public' \
 PAGE_URL='http://127.0.0.1:8080/?ws=ws://127.0.0.1:8081/ws' \
 k6 run script.js
 ```
 
-`ip-address-space-overrides` is a Chromium switch that makes Chromium treat
-`127.0.0.1:8080` as a public address. It stands in for a page that really is
-served from a public IP while its WebSocket backend is on a private or
-loopback one. Without the switch the check passes, because page and backend
-are then in the same address space.
-
-The failing run prints:
+`ip-address-space-overrides` makes Chromium treat the page's address as public,
+so no public IP is needed. The failing run prints a line like this:
 
 ```
-console[error]: repro: websocket closed
-ws url=ws://127.0.0.1:8081/ws state=CLOSED sent=0 msgs=0 events=[{"ev":"error",...},{"ev":"close",...,"code":1006,"reason":"","wasClean":false}]
+ws url=ws://127.0.0.1:8081/ws state=CLOSED sent=0 msgs=0 events=[{"ev":"error","at":7},{"ev":"close","at":8,"code":1006,"reason":"","wasClean":false}]
 ```
 
-Adding `disable-features=LocalNetworkAccessChecks` to `K6_BROWSER_ARGS` makes
-a failing run pass.
+The socket stays open if you remove the override, or if you append
+`,disable-features=LocalNetworkAccessChecks` to `K6_BROWSER_ARGS`.
 
-## Same thing in the Docker images (Linux)
+If there is no `ws url=` line, the browser did not start and the result means
+nothing, whatever the exit code. Set `K6_BROWSER_EXECUTABLE_PATH` to the
+browser you want k6 to use.
+
+Tested with k6 2.4.0 and Chrome 159 on macOS, and with k6 2.2.0 and Chrome for
+Testing 158 on Linux.
+
+## Docker images (Linux only)
+
+With the server running:
 
 ```sh
-ARGS='no-sandbox,ip-address-space-overrides=127.0.0.1:8080=public'
+export K6_BROWSER_ARGS='no-sandbox,ip-address-space-overrides=127.0.0.1:8080=public'
 URL='http://127.0.0.1:8080/?ws=ws://127.0.0.1:8081/ws'
-
-K6_BROWSER_ARGS="$ARGS" ./run.sh 1.3.0-with-browser "$URL"   # passes
-K6_BROWSER_ARGS="$ARGS" ./run.sh 2.2.0-with-browser "$URL"   # fails, close code 1006
+./run.sh 1.3.0-with-browser "$URL"
+./run.sh 2.2.0-with-browser "$URL"
 ```
 
-## Full matrix (Linux)
+1.3.0 (Chromium 140) passes. 2.2.0 (Chromium 151) fails with 1006.
+
+## More cases (Linux only)
+
+`matrix.sh` runs the cases in `cases.txt` against one image. It also needs the
+TLS server, in another terminal:
 
 ```sh
-# terminal 1
-cd server && go run . -page 127.0.0.1:8080 -ws 127.0.0.1:8081
-# terminal 2
-cd server && go run . -tls -page 127.0.0.1:8443 -ws 127.0.0.1:8444
+cd server
+go run . -tls -page 127.0.0.1:8443 -ws 127.0.0.1:8444
+```
 
-# terminal 3
-./matrix.sh 1.3.0-with-browser
+```sh
 ./matrix.sh 2.2.0-with-browser
 ```
 
-The `*-public-to-*` and `*-private-to-*` cases use real addresses instead of
-the Chromium switch. They need two addresses of the machine itself, one that
-Chromium classifies as public and one in a private range, and are skipped
-unless both are given. Start the servers with `0.0.0.0` instead of
-`127.0.0.1` for these:
-
-```sh
-PUBLIC_IP=192.0.2.2 PRIVATE_IP=172.17.0.1 ./matrix.sh 2.2.0-with-browser
-```
-
-For TLS with those addresses, add them to the certificate:
-`-cert-hosts localhost,127.0.0.1,app.test,ws.test,192.0.2.2,172.17.0.1`.
-The `app.test` and `ws.test` cases need those names to resolve to 127.0.0.1
-(`run.sh` adds them inside the container).
-
-## Script environment variables
-
-| Variable | Meaning |
-| --- | --- |
-| `PAGE_URL` | Page to load. `?ws=<url>` overrides the WebSocket target; default is `/ws` on the page's origin. |
-| `HOLD_SECONDS` | How long to keep the page open before checking (default 5). |
-| `IGNORE_HTTPS_ERRORS` | `true` to accept the self-signed certificate. |
-| `GRANT_PERMISSIONS` | Patched build only: comma-separated list passed to `context.grantPermissions`. |
+Cases that use real public and private addresses are skipped unless
+`PUBLIC_IP` and `PRIVATE_IP` are set to two addresses of the machine. For those,
+start both servers on `0.0.0.0` and add the two addresses to `-cert-hosts` on
+the TLS one.

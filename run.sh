@@ -10,7 +10,6 @@ exec docker run --rm --network host \
   -e PAGE_URL="$url" \
   -e HOLD_SECONDS="${HOLD_SECONDS:-5}" \
   -e IGNORE_HTTPS_ERRORS="${IGNORE_HTTPS_ERRORS:-false}" \
-  -e GRANT_PERMISSIONS="${GRANT_PERMISSIONS:-}" \
   ${K6_BROWSER_ARGS:+-e K6_BROWSER_ARGS="$K6_BROWSER_ARGS"} \
   "$@" \
   -v "$dir/script.js:/script.js:ro" \

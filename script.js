@@ -20,9 +20,6 @@ export default async function () {
   const context = await browser.newContext({
     ignoreHTTPSErrors: __ENV.IGNORE_HTTPS_ERRORS === 'true',
   });
-  if (__ENV.GRANT_PERMISSIONS) {
-    await context.grantPermissions(__ENV.GRANT_PERMISSIONS.split(','));
-  }
   const page = await context.newPage();
   page.on('console', (msg) => console.log(`console[${msg.type()}]: ${msg.text()}`));
 
