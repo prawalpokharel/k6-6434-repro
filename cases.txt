@@ -1,0 +1,23 @@
+# name                         ignoreHTTPSErrors  K6_BROWSER_ARGS ("-" = image default)                          page URL
+#
+# Runs anywhere: everything is on loopback.
+plain-localhost                false  -                                                                  http://localhost:8080/
+plain-hostname                 false  -                                                                  http://app.test:8080/
+plain-cross-origin             false  -                                                                  http://app.test:8080/?ws=ws://ws.test:8081/ws
+tls-localhost                  true   -                                                                  https://localhost:8443/
+tls-hostname                   true   -                                                                  https://app.test:8443/
+tls-cross-origin               true   -                                                                  https://app.test:8443/?ws=wss://ws.test:8444/ws
+# Same as above, but Chromium is told to treat the page's address as public.
+plain-page-marked-public       false  no-sandbox,ip-address-space-overrides=127.0.0.1:8080=public        http://127.0.0.1:8080/?ws=ws://127.0.0.1:8081/ws
+tls-page-marked-public         true   no-sandbox,ip-address-space-overrides=127.0.0.1:8443=public        https://127.0.0.1:8443/?ws=wss://127.0.0.1:8444/ws
+# Need PUBLIC_IP and PRIVATE_IP: two addresses of this machine, one outside and
+# one inside the private ranges. Skipped when either is unset.
+plain-public-to-public         false  -                                                                  http://PUBLIC_IP:8080/?ws=ws://PUBLIC_IP:8081/ws
+plain-private-to-private       false  -                                                                  http://PRIVATE_IP:8080/?ws=ws://PRIVATE_IP:8081/ws
+plain-public-to-private        false  -                                                                  http://PUBLIC_IP:8080/?ws=ws://PRIVATE_IP:8081/ws
+plain-public-to-loopback       false  -                                                                  http://PUBLIC_IP:8080/?ws=ws://127.0.0.1:8081/ws
+plain-private-to-loopback      false  -                                                                  http://PRIVATE_IP:8080/?ws=ws://127.0.0.1:8081/ws
+tls-public-to-public           true   -                                                                  https://PUBLIC_IP:8443/?ws=wss://PUBLIC_IP:8444/ws
+tls-public-to-private          true   -                                                                  https://PUBLIC_IP:8443/?ws=wss://PRIVATE_IP:8444/ws
+tls-public-to-loopback         true   -                                                                  https://PUBLIC_IP:8443/?ws=wss://127.0.0.1:8444/ws
+tls-private-to-loopback        true   -                                                                  https://PRIVATE_IP:8443/?ws=wss://127.0.0.1:8444/ws
